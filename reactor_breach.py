@@ -66,6 +66,9 @@ out vec4 fragColor;
 // precision-degraded (and GPU-dependent), flattening the flicker.
 float hash11(float n) { n = mod(n, 1024.0); return fract(sin(n * 78.233 + iSeed) * 43758.5453); }
 float hash21(vec2 p) {
+    // Bounded first: the spark cells reach ~4,500, past where this hash
+    // collapses in float32 (audit 2026-09-30 E2).
+    p = mod(p, 512.0);
     p = fract(p * vec2(123.34, 456.21) + iSeed);
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);

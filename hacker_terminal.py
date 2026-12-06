@@ -5,6 +5,7 @@ and beat-driven glitch effects.
 """
 from __future__ import annotations
 
+import math
 import random
 import moderngl
 
@@ -33,12 +34,17 @@ uniform float iReactivity;
 uniform float iGlitchSensitivity;
 uniform float iStyleA;
 uniform float iStyleB;
+uniform float iTracePhase;  // signal-trace phase, CPU-integrated, [0, 2*pi)
 uniform sampler2D iFont;
 in vec2 v_uv;
 out vec4 fragColor;
 
 // Pseudo-random based on position
 float hash(vec2 p) {
+    // Bounded first: the caller adds t * ~0.15 (thousands), past where this
+    // sin hash collapses in float32 and the noise overlay died (audit
+    // 2026-09-30 E2).
+    p = mod(p, 512.0);
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
@@ -77,7 +83,9 @@ void main() {
     col += vec3(0.14, 0.58, 0.78) * top_bar;
     
     // Vertical signal trace
-    float trace = abs(sin(uv.x * (48.0 + iStyleA * 18.0) + t * (4.0 + iMid * react * 3.0) + sin(uv.y * 20.0)));
+    // iTracePhase is integrated on the CPU: t * (rate + mid) jumped the trace
+    // by thousands of radians per 0.01 of mid (audit 2026-09-30 E3).
+    float trace = abs(sin(uv.x * (48.0 + iStyleA * 18.0) + iTracePhase + sin(uv.y * 20.0)));
     float signal = smoothstep(0.3, 0.0, trace) * smoothstep(0.3, 0.0, abs(uv.y - 0.5));
     col += vec3(0.0, 0.82, 0.46) * signal * (0.45 + iMid * react * 0.70);
     
@@ -127,6 +135,7 @@ class HackerTerminal(BaseEffect):
         self.time = float(self.rng.uniform(0.0, 10_000.0))
         self._buffer_lines = []
         self._line_timer = 0.0
+        self._trace_phase = float(self.rng.uniform(0.0, math.tau))
 
     def update(self, dt: float, audio: AudioData) -> None:
         super().update(dt, audio)
@@ -138,7 +147,13 @@ class HackerTerminal(BaseEffect):
         speed = max(0.05, float(self.parameters['speed']))
         react = max(0.05, float(self.parameters['reactivity']))
         self._beat = max(0.0, self._beat - dt * (2.2 + speed * (0.6 + react * 0.2)))
-        
+        # The trace's old shader phase, t * (4 + mid * react * 3) with
+        # t = iTime * speed, integrated so mid changes its rate, not its
+        # position.  Wrapped at 2*pi: the shader only takes its sine.
+        rate = speed * (4.0 + self._mid * react * 3.0)
+        if math.isfinite(rate):
+            self._trace_phase = (self._trace_phase + dt * rate) % math.tau
+
         # Simulate terminal output growth
         self._line_timer += dt
         interval = 0.32 / max(0.25, speed * (0.85 + react * 0.35) + self._mid * 0.8 + self._beat * 1.1)
@@ -186,6 +201,7 @@ class HackerTerminal(BaseEffect):
         self._prog['iGlitchSensitivity'].value = float(self.parameters['glitch_sensitivity'])
         self._prog['iStyleA'].value = self._style_a
         self._prog['iStyleB'].value = self._style_b
+        self._prog['iTracePhase'].value = self._trace_phase
         self._prog["iZoom"].value = float(self.parameters['zoom'])
         self._vao.render(moderngl.TRIANGLE_STRIP)
 

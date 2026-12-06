@@ -5,6 +5,8 @@ with audio-driven pulse waves and frequency-mapped node intensity.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import moderngl
 
@@ -28,6 +30,10 @@ uniform float iMid;
 uniform float iTreble;
 uniform float iZoom;
 uniform sampler2D iNodes;
+// CPU-integrated phases (see update()): node pulse in [0, 2*pi), shots in [0, 1).
+uniform float iNodePhase;
+uniform float iShotA;
+uniform float iShotB;
 in vec2 v_pos;
 out vec4 fragColor;
 
@@ -67,7 +73,7 @@ void main() {
     
     // Compute local node intensity based on FFT/beat
     float node_intensity = is_node * (iBass * 0.7 + iMid * 0.35 + iTreble * 0.15);
-    node_intensity += pulse(iTime, 3.5 + iTreble * 5.0) * is_node * 0.45;
+    node_intensity += pulse(iNodePhase, 1.0) * is_node * 0.45;
     
     // Attack/defense coloring with slow time-varying hue motion.
     float attack_pulse = pulse(iTime + node_col.r * 10.0, 4.0);
@@ -99,10 +105,10 @@ void main() {
     // Projectile lanes: red and blue dots shooting across the battlefield.
     float lane_a = smoothstep(0.10, 0.02, abs(fract(uv.y * 14.0) - 0.5));
     float lane_b = smoothstep(0.10, 0.02, abs(fract(uv.y * 14.0 + 0.35) - 0.5));
-    float shot_a = smoothstep(0.08, 0.0, abs(fract(uv.x * 6.0 - iTime * (1.8 + iBass * 2.1)) - 0.5));
-    float shot_b = smoothstep(0.08, 0.0, abs(fract(uv.x * 6.0 + iTime * (1.6 + iMid * 1.8)) - 0.5));
-    float trail_a = smoothstep(0.30, 0.0, abs(fract(uv.x * 6.0 - iTime * (1.8 + iBass * 2.1)) - 0.5));
-    float trail_b = smoothstep(0.30, 0.0, abs(fract(uv.x * 6.0 + iTime * (1.6 + iMid * 1.8)) - 0.5));
+    float shot_a = smoothstep(0.08, 0.0, abs(fract(uv.x * 6.0 - iShotA) - 0.5));
+    float shot_b = smoothstep(0.08, 0.0, abs(fract(uv.x * 6.0 + iShotB) - 0.5));
+    float trail_a = smoothstep(0.30, 0.0, abs(fract(uv.x * 6.0 - iShotA) - 0.5));
+    float trail_b = smoothstep(0.30, 0.0, abs(fract(uv.x * 6.0 + iShotB) - 0.5));
 
     vec3 red_shot = vec3(1.0, 0.30, 0.20) * lane_a * shot_a * (0.4 + 0.8 * iBass);
     vec3 blue_shot = vec3(0.20, 0.80, 1.0) * lane_b * shot_b * (0.4 + 0.8 * iMid);
@@ -150,6 +156,9 @@ class CyberWar(BaseEffect):
         self._bass = 0.0
         self._mid = 0.0
         self._treble = 0.0
+        self._node_phase = float(self.rng.uniform(0.0, math.tau))
+        self._shot_a = float(self.rng.uniform(0.0, 1.0))
+        self._shot_b = float(self.rng.uniform(0.0, 1.0))
 
     def _create_node_texture(self) -> moderngl.Texture:
         """Generate a procedural network node map texture.
@@ -179,6 +188,18 @@ class CyberWar(BaseEffect):
         self._bass = audio.bass_n
         self._mid = audio.mid_n
         self._treble = audio.treble_n
+        # The shader used iTime * (rate + audio): with iTime in the thousands
+        # a 0.01 audio change jumped the node pulse and the shots by whole
+        # cycles every frame (audit 2026-09-30 E3).  Integrated here instead,
+        # at the same rates; wrapped at each consumer's period (sin: 2*pi,
+        # fract: 1).  A non-finite audio frame is skipped.
+        node = 3.5 + self._treble * 5.0
+        shot_a = 1.8 + self._bass * 2.1
+        shot_b = 1.6 + self._mid * 1.8
+        if math.isfinite(node + shot_a + shot_b):
+            self._node_phase = (self._node_phase + dt * node) % math.tau
+            self._shot_a = (self._shot_a + dt * shot_a) % 1.0
+            self._shot_b = (self._shot_b + dt * shot_b) % 1.0
 
     def render(self) -> None:
         self._prog["iTime"].value = self.time
@@ -186,6 +207,9 @@ class CyberWar(BaseEffect):
         self._prog["iMid"].value = self._mid
         self._prog["iTreble"].value = self._treble
         self._prog["iZoom"].value = float(self.parameters['zoom'])
+        self._prog["iNodePhase"].value = self._node_phase
+        self._prog["iShotA"].value = self._shot_a
+        self._prog["iShotB"].value = self._shot_b
         self._node_tex.use(location=0)
         self._prog["iNodes"].value = 0
         self._vao.render(moderngl.TRIANGLE_STRIP)

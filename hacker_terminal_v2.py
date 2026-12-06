@@ -15,7 +15,7 @@ Audio reactivity:
 """
 from __future__ import annotations
 
-__version__ = '0.11.1'
+__version__ = '0.11.2'
 
 import math
 import random
@@ -23,15 +23,8 @@ import random
 import moderngl
 import numpy as np
 
+from unicornviz.ansi.font import build_font_atlas
 from unicornviz.effects.base import BaseEffect, AudioData
-
-# ---------------------------------------------------------------------------
-# Glyph atlas constants (font8x16 CP437 atlas: 16 cols × 16 rows of 8×16px glyphs)
-# ---------------------------------------------------------------------------
-_GLYPH_COLS  = 16
-_GLYPH_ROWS  = 16
-_GLYPH_W     = 8
-_GLYPH_H     = 16
 
 # ---------------------------------------------------------------------------
 # How many text columns / rows the terminal draws
@@ -96,8 +89,13 @@ in  vec2 v_uv;
 out vec4 fragColor;
 
 float hash(vec2 p) {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 19.19);
+    // The bounded hash21 the travel packs use.  The callers pass up to
+    // ~4,000, past where the old (127.1, 311.7) form collapsed in float32,
+    // and even bounded that form repeats in long stretches (audit
+    // 2026-09-30 E2).
+    p = mod(p, 512.0);
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
     return fract(p.x * p.y);
 }
 
@@ -145,13 +143,10 @@ void main() {
     // Look up glyph index for this cell
     int glyph_idx = iGlyphs[row_i * COLS + col_i];
 
-    // Map glyph index to atlas UV (16×16 glyph grid)
-    float atlas_col = float(glyph_idx & 15);
-    float atlas_row = float(glyph_idx >> 4);
-    vec2 atlas_uv = (vec2(atlas_col, atlas_row) + cell_uv)
-                    / vec2(16.0, 16.0);
-    // Flip V: atlas row 0 is top in image, OpenGL UV 0 is bottom
-    atlas_uv.y = 1.0 - atlas_uv.y;
+    // Atlas from unicornviz.ansi.font.build_font_atlas: all 256 glyphs in
+    // one 2048x16 strip, each glyph's top row in texel row 0 (v = 0), while
+    // cell_uv.y runs bottom (0) to top (1) of the cell.
+    vec2 atlas_uv = vec2((float(glyph_idx) + cell_uv.x) / 256.0, 1.0 - cell_uv.y);
 
     float glyph_sample = texture(iFont, atlas_uv).r;
 
@@ -291,28 +286,18 @@ class HackerTerminal2(BaseEffect):
     # ------------------------------------------------------------------
 
     def _load_font(self) -> moderngl.Texture:
-        """Load font8x16 atlas from assets or fall back to a white 128×128 texture."""
-        from pathlib import Path
+        """Build the CP437 8x16 glyph atlas through core's ANSI font loader.
 
-        candidates = [
-            Path('assets/fonts/font8x16.bin'),
-            Path('drop-ins/hacker-terminal-01/assets/font8x16.bin'),
-        ]
-        atlas_w = _GLYPH_COLS * _GLYPH_W   # 128
-        atlas_h = _GLYPH_ROWS * _GLYPH_H   # 256
-
-        for path in candidates:
-            if path.exists():
-                raw = path.read_bytes()
-                if len(raw) >= atlas_w * atlas_h:
-                    tex = self.ctx.texture((atlas_w, atlas_h), 1, data=raw[:atlas_w * atlas_h])
-                    tex.filter = moderngl.NEAREST, moderngl.NEAREST
-                    return tex
-
-        # Fallback: solid white — all cells will show bright rectangles
-        data = bytes([0xFF] * (atlas_w * atlas_h))
-        tex = self.ctx.texture((atlas_w, atlas_h), 1, data=data)
-        tex.filter = moderngl.NEAREST, moderngl.NEAREST
+        The 0.11.1 build read ``assets/fonts/font8x16.bin`` itself, by a path
+        relative to the working directory, as an 8-bit 128x256 image.  The
+        file is 1 bit per pixel (4,096 bytes), so the size check always failed
+        and it fell back to solid white: a flickering phosphor wall with no
+        glyphs on every activation (audit 2026-11-26 P2-17).
+        """
+        tex = build_font_atlas(self.ctx)
+        # Clamp so the top/bottom texel of a cell never wraps to the other edge.
+        tex.repeat_x = False
+        tex.repeat_y = False
         return tex
 
     def _flush_glyphs(self) -> None:

@@ -81,9 +81,13 @@ float sdBox(vec3 p, vec3 b) {
 // ── scene SDF (floor + cubes) ─────────────────────────────────────────────────
 float sceneDist(vec3 p) {
     float d = p.y;  // floor at y=0
-    // Periodic data-cube obstacles
-    vec3 id  = round(p / 8.0) * 8.0;
-    vec3 lp  = p - id;
+    // Periodic data-cube obstacles, offset half a cell in x so they flank
+    // the camera's lane (|x| <= 1.64) instead of sitting in it: on the x = 0
+    // lattice the camera flew through a cube about 20 % of the time, froze on
+    // its face, then hard-cut out (audit 2026-11-26 P2-18).
+    vec3 q   = p - vec3(4.0, 0.0, 0.0);
+    vec3 id  = round(q / 8.0) * 8.0;
+    vec3 lp  = q - id;
     float beat_scale = 1.0 + iBeat * 0.18;
     float box = sdBox(lp - vec3(0.0, 1.0, 0.0), vec3(0.5 * beat_scale, 1.0 * beat_scale, 0.5 * beat_scale));
     // Only spawn cubes in front of the camera (z < -2)
@@ -123,6 +127,15 @@ float laserBeam(vec3 ro, vec3 rd, vec3 origin, vec3 dir, float thickness) {
     return thickness / (dist * dist + thickness * 0.001);
 }
 
+// ── camera: speeding along -Z through the grid corridor ──────────────────────
+vec3 cameraPos(float t, float shake) {
+    return vec3(
+        sin(t * 0.22) * 1.6 + shake * sin(t * 19.0),
+        1.2 + sin(t * 0.31) * 0.25 + shake * cos(t * 23.0),
+        -t * 6.0
+    );
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 void main() {
     vec2 uv = (v_uv * 2.0 - 1.0) * vec2(iResolution.x / iResolution.y, 1.0);
@@ -130,13 +143,8 @@ void main() {
 
     float t = iTime * iSpeed;
 
-    // Camera: speeding along -Z through the grid corridor
     float shake = iBeat * 0.04;
-    vec3 ro = vec3(
-        sin(t * 0.22) * 1.6 + shake * sin(t * 19.0),
-        1.2 + sin(t * 0.31) * 0.25 + shake * cos(t * 23.0),
-        -t * 6.0
-    );
+    vec3 ro = cameraPos(t, shake);
     vec3 fwd = normalize(vec3(sin(t * 0.08) * 0.3, -0.12 + shake * 0.6, -1.0));
     vec3 rgt = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
     vec3 up  = cross(rgt, fwd);
