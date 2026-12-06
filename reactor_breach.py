@@ -191,6 +191,9 @@ class ReactorBreach(BaseEffect):
     NAME = "Reactor Breach"
     AUTHOR = "unicorn-viz"
     TAGS = ['tech', 'plasma', 'feature', 'intense', 'hard']
+    # Shader phase: iTime * (0.8 + 0.5 * iSpeed).
+    SPEED_TIME_BIAS = 0.8
+    SPEED_TIME_SCALE = 0.5
     PING_PONG_FRIENDS = [
         # Tech neighbours
         'Threat Matrix',

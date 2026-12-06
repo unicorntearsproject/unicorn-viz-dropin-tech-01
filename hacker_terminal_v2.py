@@ -15,7 +15,7 @@ Audio reactivity:
 """
 from __future__ import annotations
 
-__version__ = '0.11.0'
+__version__ = '0.11.1'
 
 import math
 import random
@@ -238,6 +238,9 @@ class HackerTerminal2(BaseEffect):
     NAME   = 'Hacker Terminal 2.0'
     AUTHOR = 'unicorn-viz'
     TAGS = ['tech', 'cyberpunk', 'glitch', 'text', 'energetic', 'intense']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = ['Tron Grid', 'Cyber War', 'Hacker Terminal']
 
     def _init(self) -> None:

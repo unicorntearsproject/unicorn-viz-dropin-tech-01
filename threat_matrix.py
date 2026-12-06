@@ -176,6 +176,9 @@ class ThreatMatrix(BaseEffect):
     NAME = "Threat Matrix"
     AUTHOR = "unicorn-viz"
     TAGS = ['tech', 'cyberpunk', 'hacker', 'network', 'matrix', 'hard']
+    # Shader phase: iTime * (0.8 + 0.5 * iSpeed).
+    SPEED_TIME_BIAS = 0.8
+    SPEED_TIME_SCALE = 0.5
     PING_PONG_FRIENDS = [
         # Tech neighbours
         'Cyber War',
