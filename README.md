@@ -1,4 +1,4 @@
-# tech-01 — Unicorn Viz effect pack
+# effects-tech — Unicorn Viz effect pack
 
 **Version 0.11.2**
 
